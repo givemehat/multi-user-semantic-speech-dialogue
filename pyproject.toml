@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "multi-user-semantic-speech-dialogue"
+version = "0.1.0"
+description = "PyTorch implementation of Multi-User Semantic Communication for Interactive Speech Dialogue With Dynamic Resource Allocation (IEEE TNSE 2025)"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+authors = [
+    {name = "givemehat"}
+]
+dependencies = [
+    "torch>=2.1.0",
+    "numpy>=1.24.0",
+    "scipy>=1.11.0",
+    "matplotlib>=3.7.0",
+    "pyyaml>=6.0",
+    "tqdm>=4.65.0",
+]
+
+[project.optional-dependencies]
+pretrained = [
+    "transformers>=4.40.0",
+    "torchaudio>=2.1.0",
+    "soundfile>=0.12.1",
+    "scikit-learn>=1.3.0",
+    "joblib>=1.3.0",
+    "accelerate>=0.28.0",
+    "datasets>=2.18.0",
+]
+dev = [
+    "pytest>=7.4.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"

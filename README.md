@@ -1,0 +1,181 @@
+# Multi-User Semantic Communication for Interactive Speech Dialogue With Dynamic Resource Allocation
+
+PyTorch implementation of:
+
+> **Zhikai Liu and Tharmalingam Ratnarajah**, *"Multi-User Semantic Communication for Interactive Speech Dialogue With Dynamic Resource Allocation,"* **IEEE Transactions on Network Science and Engineering (TNSE)**, Vol. 12, No. 5, pp. 3901–3918, Sept./Oct. 2025. DOI: `10.1109/TNSE.2025.3566336`.
+
+---
+
+## Architecture Overview
+
+This repository implements every component, equation, and training stage of the paper in modular PyTorch:
+
+```text
+User Side (u = 1..U)                         BS Side (W = 64 antennas)
+─────────────────────────────────────────    ──────────────────────────────────────
+Speech Spectrum s_{u,t} = {b, q}             Y_t = H^UL X_t + N_t      (Eq. 11)
+  └─ HuBERT-base + Hybrid Token Fusion       └─ L-MMSE Receiver        (Eq. 12-14)
+       ├─ BSM temporal window matching       └─ UL LSTM JSC Decoder    (Eq. 16)
+       ├─ Pruning (layers l < d)             └─ Shared Embedding E     (Sec. III-E)
+       ├─ MLERP merging (layers l >= d)      └─ Unit-LongT5-TQA Gen.   (Eq. 17)
+       └─ Functional Linearity (Eq. 3-4)     └─ DL LSTM JSC Encoder    (Eq. 18)
+  └─ Distributed Memory M_{u,t} (Eq. 5)      └─ RZF Precoder           (Eq. 20)
+  └─ KD Speech Context Retrieval (Eq. 6-9)      + REDQ Resource Alloc. (Alg. 2)
+  └─ UL LSTM JSC Encoder (Eq. 10)
+             │                                          │
+             ▼  (Uplink mMIMO)                          ▼  (Downlink mMIMO)
+User Side RX: DL LSTM JSC Decoder (Eq. 21) -> HiFi-GAN Vocoder (Eq. 22) -> a_hat_{u,t}
+```
+
+### Dual Execution Modes
+
+1. **Fast Simulation Mode (default, runs locally on CPU / Apple Silicon M4):**
+   Self-contained PyTorch implementation of every module (12-layer HuBERT-style Transformer with Token Fusion + K-means quantizer, Bi-sentence CNN+Transformer retriever with KD NLL loss, seq2seq Unit QA, HiFi-GAN-style vocoder proxy, UL/DL LSTM/Transformer/MLP JSC codecs, mMIMO Rayleigh/Rician/AWGN channels with imperfect CSI, L-MMSE/RZF/SVD precoding, and REDQ/SAC/TD3/DDPG RL agents).
+2. **Pretrained HuggingFace Hooks (`requirements-pretrained.txt`):**
+   Optional wrappers (`PretrainedHuBERTEncoder` with `patch_hubert_with_token_fusion`, `PretrainedLongT5QA`, and `SpokenNarrativeQADataset`) for scaling to full `facebook/hubert-base-ls960`, `roberta-base`, `google/long-t5-tglobal-base`, and real Spoken-NarrativeQA audio on GPU.
+
+---
+
+## Repository Structure
+
+```text
+.
+├── src/
+│   ├── config.py               # Exact paper hyperparameters (paper_config) & fast_sim_config
+│   ├── semantic/
+│   │   ├── token_fusion.py     # BSM, Pruning, MLERP (Eq. 2), Functional Linearity (Eq. 3-4), HF patcher
+│   │   ├── encoder.py          # HuBERT+TF quantizer + periodic K-means + PretrainedHuBERTEncoder
+│   │   ├── memory.py           # Per-user FIFO queue M_{u,t} (Eq. 5) + SharedExpandingEmbedding E
+│   │   ├── retrieval.py        # KD-SCR bi-encoder (Eq. 6-9, 23-24) + RawDotProduct ablation
+│   │   ├── qa_model.py         # UnitQAGenerator (Eq. 17) + PretrainedLongT5QA wrapper
+│   │   └── vocoder.py          # UnitVocoder HiFi-GAN proxy (Eq. 22, 25)
+│   ├── channel/
+│   │   └── mimo.py             # AWGN/Rayleigh/Rician, imperfect CSI, L-MMSE (Eq. 12), RZF (Eq. 20), SVD
+│   ├── jsc/
+│   │   └── codecs.py           # LSTM (proposed), Transformer, and MLP UL/DL JSC codecs
+│   ├── rl/
+│   │   ├── env.py              # MDP environment, bandwidth/power constraints, reward (Eq. 29-30)
+│   │   └── agents.py           # REDQ (Alg. 2, Eq. 31-35), SAC, TD3, and DDPG agents
+│   ├── baselines/
+│   │   └── systems.py          # All 10 ablation & benchmark variant configs (Sec. VI-A-4)
+│   ├── data/
+│   │   └── dataset.py          # Synthetic multi-turn (0%->90% unrelated ramp) + Spoken-NarrativeQA loader
+│   ├── training/
+│   │   └── trainer.py          # MultiUserSemanticSystem + FourStepTrainer (Algorithm 1 & 2)
+│   └── utils/
+│       ├── device.py           # CUDA / Apple MPS / CPU device helper & seeding
+│       └── metrics.py          # Exact ROUGE-L, FLOPs estimator, compression ratio, effective duration
+├── scripts/
+│   ├── smoke_test.py           # Fast end-to-end verification of Algorithm 1 & Algorithm 2
+│   ├── run_experiments.py      # Generates Figs. 2-11, results/summary.json, results/complexity_table.md
+│   └── run_pretrained_demo.py  # Optional HuggingFace pretrained pipeline test
+├── tests/
+│   └── test_components.py      # Unit tests for all paper operators & modules
+├── results/                    # Generated figures and summaries (after running run_experiments.py)
+├── .github/workflows/ci.yml    # GitHub Actions CI (pytest + smoke test)
+├── pyproject.toml
+├── requirements.txt
+└── requirements-pretrained.txt
+```
+
+---
+
+## Quick Start
+
+### 1. Install Dependencies
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+*(Optional, for real HuggingFace weights and audio datasets)*:
+
+```bash
+pip install -r requirements-pretrained.txt
+```
+
+### 2. Run Unit Tests
+
+```bash
+pytest -v
+```
+
+### 3. Run End-to-End Smoke Test (Algorithm 1 + Algorithm 2)
+
+```bash
+python -m scripts.smoke_test
+```
+
+### 4. Reproduce Simulation Experiments & Plots
+
+```bash
+python -m scripts.run_experiments
+```
+
+Outputs are written to `results/figures/` and `results/summary.json` / `results/complexity_table.md`.
+
+### 5. Pretrained HuggingFace Hook Demo (Optional)
+
+```bash
+python -m scripts.run_pretrained_demo --test-qa
+```
+
+---
+
+## Implementation Notes & Paper Details
+
+- **Hyperparameters (`src/config.py`)**: `paper_config()` mirrors Section VI-A verbatim (`W=64`, `U=5`, `M=10`, `K=100`, `C=768`, `N_R=60`, `d=3`, `tau_d=0.7`, `G=10`, `L_max=4096`, `xi_1=xi_2=0.5`, `B_tot=20 MHz`, `P_S=20 dBm`, `delta_s=32`, `alpha=3`, `zeta_r=2`, `sigma_e^2=0.1`, `beta=2e-4`, `lambda_n=1.0`, `J=10`, `|F|=3`, `rho=0.005`, `gamma=0.95`).
+- **BS Transmit Power (`P_BS`)**: Section VI-A of the paper prints `PBS = 100 dBm` (which equals 10 MW in linear Watts and is likely a unit typo for ~40–50 dBm, i.e., 10–100 W). `ChannelConfig.bs_power_dbm` preserves the exact reported value `100.0`, while `MassiveMIMOChannel.effective_bs_power_w` caps the effective link-budget power at `100 W` (50 dBm) so SNR sweeps remain physically meaningful.
+- **Rician Channel Normalization**: Uses `mu = sqrt(zeta_r / (zeta_r + 1))` and `sigma = sqrt(1 / (zeta_r + 1))` so average channel gain satisfies `E[|h|^2] = 1`.
+- **Apple Silicon (MPS) Compatibility**: Complex-valued linear algebra (`L-MMSE`, `RZF`, `SVD`) runs in `complex128` on CPU for guaranteed numerical precision and cross-platform compatibility.
+- **Generated vs. Paper Figures**: The plots in `results/figures/` are **computed directly by this codebase** in fast simulation mode; full Spoken-NarrativeQA ROUGE-L replication requires downloading the dataset and training the full-scale HuggingFace checkpoints on GPU.
+
+---
+
+## Generated Simulation Results
+
+All results below are computed directly by `python -m scripts.run_experiments` (see [`results/summary.json`](results/summary.json) and [`results/complexity_table.md`](results/complexity_table.md)):
+
+| System | JSC Trainable Params | JSC MFLOPs / User | Effective Duration (s) | Sample UL Symbols | Symbol Savings vs. Trad. (%) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Proposed (LSTM JSC + TF) | 1,002,784 | 228.85 | 131.9 | 4,096 | 99.57% |
+| Proposed w/ TR JSC | 705,248 | 217.06 | 131.9 | 4,096 | 99.57% |
+| Proposed w/ MLP JSC | 185,760 | 42.47 | 131.9 | 4,096 | 99.57% |
+| Proposed w/o TF (LSTM JSC) | 1,002,784 | 343.28 | 81.9 | 6,400 | 98.88% |
+
+Generated figures saved in `results/figures/`:
+- `fig2_parameter_analysis.png` — Token reduction `N_R` sweep (peaks at `N_R=60`), layer functional linearity `FL_avg(f_l)`, penalty `lambda_n` sweep (peaks at `lambda_n=1.0`)
+- `fig3_complexity_vs_users.png` — Analytical JSC GFLOPs vs. user count (`LSTM` / `Transformer` / `MLP`)
+- `fig4_rl_reward_comparison.png` — RL reward convergence (`REDQ` vs. `SAC` vs. `TD3` vs. `DDPG`)
+- `fig5_accuracy_vs_timeslot.png` — Answer ROUGE-L across time slots `t=1..10`
+- `fig6_sinr_vs_csi_error.png` — Post-MMSE UL SINR vs. CSI estimation error variance `sigma_e^2`
+- `fig7_context_vs_memory.png` — Historical context retention vs. memory queue capacity `M`
+- `fig8_fig10_users_sweep.png` — SINR & end-to-end latency vs. user count (`AWGN` / `Rician` / `Rayleigh`)
+- `fig9_fig11_snr_sweep.png` — SINR & end-to-end latency vs. SNR (`AWGN` / `Rician` / `Rayleigh`)
+
+![Parameter Analysis](results/figures/fig2_parameter_analysis.png)
+![RL Reward Comparison](results/figures/fig4_rl_reward_comparison.png)
+![User Sweep](results/figures/fig8_fig10_users_sweep.png)
+
+---
+
+## Citation
+
+```bibtex
+@article{liu2025multiuser,
+  author  = {Liu, Zhikai and Ratnarajah, Tharmalingam},
+  title   = {Multi-User Semantic Communication for Interactive Speech Dialogue With Dynamic Resource Allocation},
+  journal = {IEEE Transactions on Network Science and Engineering},
+  volume  = {12},
+  number  = {5},
+  pages   = {3901--3918},
+  year    = {2025},
+  doi     = {10.1109/TNSE.2025.3566336}
+}
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
