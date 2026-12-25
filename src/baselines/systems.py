@@ -25,6 +25,7 @@ BENCHMARK_VARIANTS: Dict[str, str] = {
     "Proposed": "LSTM JSC + Token Fusion + KD-SCR + REDQ + End-to-End Training",
     "Proposed w/ GRU JSC": "GRU JSC + Token Fusion + KD-SCR + REDQ + ET (lightweight RNN)",
     "Proposed w/ TCN JSC": "TCN JSC + Token Fusion + KD-SCR + REDQ + ET (dilated parallel conv)",
+    "Proposed w/ TCN-Attn JSC": "TCN-Attention Hybrid JSC + TF + KD-SCR + REDQ + ET",
     "Proposed w/ TR JSC": "Transformer JSC + Token Fusion + KD-SCR + REDQ + ET",
     "Proposed w/ MLP JSC": "MLP JSC + Token Fusion + KD-SCR + REDQ + ET",
     "Proposed w/o SCR": "LSTM JSC + Token Fusion + Raw Dot Retrieval + REDQ + ET",
@@ -47,6 +48,9 @@ def make_variant_config(base_cfg: SystemConfig, variant: str) -> SystemConfig:
         return cfg
     if variant == "Proposed w/ TCN JSC":
         cfg.jsc.jsc_type = "tcn"
+        return cfg
+    if variant == "Proposed w/ TCN-Attn JSC":
+        cfg.jsc.jsc_type = "tcn_attn"
         return cfg
     if variant == "Proposed w/ TR JSC":
         cfg.jsc.jsc_type = "transformer"

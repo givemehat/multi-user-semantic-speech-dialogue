@@ -142,7 +142,7 @@ def test_scr_and_kd_loss():
 
 def test_all_jsc_codecs_roundtrip():
     cfg = fast_sim_config().jsc
-    for kind in ("lstm", "gru", "tcn", "transformer", "mlp"):
+    for kind in ("lstm", "gru", "tcn", "tcn_attn", "transformer", "mlp"):
         pair = build_jsc_pair(cfg, jsc_type=kind)
         x_ul = torch.randn(3, 20, cfg.ul_embed_dim)
         sym_ul = pair.ul_encoder(x_ul)

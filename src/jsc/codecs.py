@@ -293,6 +293,90 @@ class TCNJSCDecoder(nn.Module):
         return self.proj(h)
 
 
+class TCNAttnJSCEncoder(nn.Module):
+    """Lightweight TCN + single-layer Self-Attention hybrid JSC encoder.
+
+    Combines dilated convolutions (fast local acoustic/phoneme modeling) with one
+    compact Transformer encoder layer (global utterance-level context for channel
+    equalization and semantic preservation).
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        channels: Tuple[int, ...],
+        latent_dim: int,
+        kernel_size: int = 3,
+        num_heads: int = 4,
+        dropout: float = 0.2,
+    ):
+        super().__init__()
+        blocks = []
+        in_ch = input_dim
+        for idx, out_ch in enumerate(channels):
+            blocks.append(TCNBlock(in_ch, out_ch, kernel_size, dilation=2 ** idx, dropout=dropout))
+            in_ch = out_ch
+        self.tcn = nn.Sequential(*blocks)
+        nhead = num_heads if in_ch % num_heads == 0 else 1
+        self.attn_layer = nn.TransformerEncoderLayer(
+            d_model=in_ch,
+            nhead=nhead,
+            dim_feedforward=in_ch * 2,
+            dropout=dropout,
+            batch_first=True,
+            activation="gelu",
+        )
+        self.proj = nn.Linear(in_ch, latent_dim)
+        self.latent_dim = latent_dim
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = self.tcn(x.transpose(1, 2)).transpose(1, 2)
+        h = self.attn_layer(h)
+        latent = self.proj(h)
+        return real_to_complex_symbols(latent).reshape(x.shape[0], -1)
+
+
+class TCNAttnJSCDecoder(nn.Module):
+    """Lightweight TCN + single-layer Self-Attention hybrid JSC decoder."""
+
+    def __init__(
+        self,
+        latent_dim: int,
+        channels: Tuple[int, ...],
+        output_dim: int,
+        kernel_size: int = 3,
+        num_heads: int = 4,
+        dropout: float = 0.2,
+    ):
+        super().__init__()
+        self.latent_dim = latent_dim
+        self.sym_per_step = max(1, latent_dim // 2)
+        rev_ch = list(reversed(channels))
+        blocks = []
+        in_ch = latent_dim
+        for idx, out_ch in enumerate(rev_ch):
+            blocks.append(TCNBlock(in_ch, out_ch, kernel_size, dilation=2 ** idx, dropout=dropout))
+            in_ch = out_ch
+        self.tcn = nn.Sequential(*blocks)
+        nhead = num_heads if in_ch % num_heads == 0 else 1
+        self.attn_layer = nn.TransformerEncoderLayer(
+            d_model=in_ch,
+            nhead=nhead,
+            dim_feedforward=in_ch * 2,
+            dropout=dropout,
+            batch_first=True,
+            activation="gelu",
+        )
+        self.proj = nn.Linear(in_ch, output_dim)
+
+    def forward(self, rx_symbols: torch.Tensor, seq_len: int) -> torch.Tensor:
+        bsz = rx_symbols.shape[0]
+        real_feat = complex_to_real_features(rx_symbols.view(bsz, seq_len, self.sym_per_step))
+        h = self.tcn(real_feat.transpose(1, 2)).transpose(1, 2)
+        h = self.attn_layer(h)
+        return self.proj(h)
+
+
 class TransformerJSCEncoder(nn.Module):
     """Transformer-based JSC encoder baseline (Proposed w/ TR JSC)."""
 
@@ -466,6 +550,21 @@ def build_jsc_pair(cfg: JSCConfig, jsc_type: str | None = None) -> JSCCodecPair:
             ),
             dl_decoder=TCNJSCDecoder(
                 cfg.dl_latent_dim, cfg.tcn_channels_dl, cfg.dl_embed_dim, cfg.tcn_kernel_size, cfg.dropout
+            ),
+        )
+    if kind == "tcn_attn":
+        return JSCCodecPair(
+            ul_encoder=TCNAttnJSCEncoder(
+                cfg.ul_embed_dim, cfg.tcn_channels_ul, cfg.ul_latent_dim, cfg.tcn_kernel_size, cfg.tr_heads, cfg.dropout
+            ),
+            ul_decoder=TCNAttnJSCDecoder(
+                cfg.ul_latent_dim, cfg.tcn_channels_ul, cfg.ul_embed_dim, cfg.tcn_kernel_size, cfg.tr_heads, cfg.dropout
+            ),
+            dl_encoder=TCNAttnJSCEncoder(
+                cfg.dl_embed_dim, cfg.tcn_channels_dl, cfg.dl_latent_dim, cfg.tcn_kernel_size, cfg.tr_heads, cfg.dropout
+            ),
+            dl_decoder=TCNAttnJSCDecoder(
+                cfg.dl_latent_dim, cfg.tcn_channels_dl, cfg.dl_embed_dim, cfg.tcn_kernel_size, cfg.tr_heads, cfg.dropout
             ),
         )
     if kind == "transformer":

@@ -14,7 +14,7 @@ import yaml
 
 
 ChannelType = Literal["awgn", "rayleigh", "rician"]
-JSCType = Literal["lstm", "gru", "tcn", "transformer", "mlp"]
+JSCType = Literal["lstm", "gru", "tcn", "tcn_attn", "transformer", "mlp"]
 
 
 @dataclass

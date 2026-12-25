@@ -203,6 +203,25 @@ Real 16 kHz English speech clips (`hf-internal-testing/librispeech_asr_dummy`, 6
 ![Real Speech JSC Comparison](results/figures/real_speech_jsc_comparison.png)
 ![Real HuBERT Functional Linearity](results/figures/real_hubert_linearity.png)
 
+### Fair 60-Epoch Converged Real-Speech Benchmark (6 Architectures + Downstream Unit Accuracy)
+
+All 6 paper-scale JSC codecs (`LSTM`, `GRU`, `TCN`, **`TCN-Attn Hybrid`**, `Transformer`, `MLP`) trained to full convergence (`60` epochs, `AdamW` + `CosineAnnealingLR`, `3` seeds) on **all 73 real LibriSpeech clips** (`facebook/hubert-base-ls960`, train-only SVD `768 -> 128` and train-only `K=100` K-means codebook matching HuBERT-base-100):
+
+| Architecture | Params (UL+DL) | MFLOPs / User | Infer (ms) | Test MSE @ 18 dB ↓ | Cosine Sim @ 18 dB ↑ | Unit Top-1 @ 18 dB ↑ | Unit Top-5 @ 18 dB ↑ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **LSTM (Paper)** | 1,002,784 | 228.85 | 13.07 | 0.5132 ± 0.0065 | 0.6879 ± 0.0044 | 72.31% ± 0.92% | 94.65% ± 0.15% |
+| **GRU** | 764,960 | 174.59 | 10.38 | 0.3828 ± 0.0031 | 0.7821 ± 0.0021 | 80.05% ± 0.48% | 97.80% ± 0.14% |
+| **TCN** | **341,952** | **77.86** | 2.23 | 0.2933 ± 0.0014 | 0.8368 ± 0.0008 | 84.91% ± 0.77% | 98.47% ± 0.34% |
+| **TCN-Attn (Hybrid)** | 549,920 | 145.10 | 2.93 | 0.2315 ± 0.0044 | 0.8751 ± 0.0024 | 88.84% ± 0.51% | 99.35% ± 0.29% |
+| **Transformer** | 705,248 | 217.06 | 1.89 | **0.2256 ± 0.0019** | **0.8790 ± 0.0013** | **89.84% ± 0.68%** | **99.42% ± 0.23%** |
+| **MLP** | 185,760 | 42.47 | **0.39** | 0.4382 ± 0.0025 | 0.7520 ± 0.0021 | 82.38% ± 0.85% | 96.83% ± 0.31% |
+
+- **TCN-Attn (Hybrid)** nearly matches the full Transformer (`88.84%` vs `89.84%` Top-1, `99.35%` vs `99.42%` Top-5) with **22.0% fewer params** and **33.2% fewer FLOPs** than Transformer — and **45.2% fewer params / 36.6% fewer FLOPs / 4.5× faster / +16.53 pp Top-1** than the paper’s BiLSTM!
+- **Pure TCN** dominates the ultra-lightweight edge regime: **65.9% fewer params**, **66.0% fewer FLOPs**, **5.9× faster**, and **+12.60 pp Top-1** over LSTM.
+- **GRU** cleanly outperforms LSTM (**23.7% lighter**, **+7.74 pp Top-1**).
+
+![Fair 6-Architecture Real-Speech Benchmark](results/figures/real_speech_fair_6arch.png)
+
 ### Running Full-Scale Training on NVIDIA GPU (NGC / Colab / Kaggle)
 
 - **One-click notebook:** [`notebooks/run_on_nvidia_gpu.ipynb`](notebooks/run_on_nvidia_gpu.ipynb) (works on Kaggle T4 or Google Colab T4/L4/A100).
