@@ -23,6 +23,8 @@ from src.config import SystemConfig
 
 BENCHMARK_VARIANTS: Dict[str, str] = {
     "Proposed": "LSTM JSC + Token Fusion + KD-SCR + REDQ + End-to-End Training",
+    "Proposed w/ GRU JSC": "GRU JSC + Token Fusion + KD-SCR + REDQ + ET (lightweight RNN)",
+    "Proposed w/ TCN JSC": "TCN JSC + Token Fusion + KD-SCR + REDQ + ET (dilated parallel conv)",
     "Proposed w/ TR JSC": "Transformer JSC + Token Fusion + KD-SCR + REDQ + ET",
     "Proposed w/ MLP JSC": "MLP JSC + Token Fusion + KD-SCR + REDQ + ET",
     "Proposed w/o SCR": "LSTM JSC + Token Fusion + Raw Dot Retrieval + REDQ + ET",
@@ -39,6 +41,12 @@ def make_variant_config(base_cfg: SystemConfig, variant: str) -> SystemConfig:
     """Clone ``base_cfg`` and apply ablation flags for ``variant``."""
     cfg = deepcopy(base_cfg)
     if variant == "Proposed":
+        return cfg
+    if variant == "Proposed w/ GRU JSC":
+        cfg.jsc.jsc_type = "gru"
+        return cfg
+    if variant == "Proposed w/ TCN JSC":
+        cfg.jsc.jsc_type = "tcn"
         return cfg
     if variant == "Proposed w/ TR JSC":
         cfg.jsc.jsc_type = "transformer"

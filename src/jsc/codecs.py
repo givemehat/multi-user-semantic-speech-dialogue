@@ -110,6 +110,189 @@ class LSTMJSCDecoder(nn.Module):
         return self.proj(h)
 
 
+class GRUJSCEncoder(nn.Module):
+    """Two-layer bidirectional GRU JSC encoder (lightweight alternative to BiLSTM)."""
+
+    def __init__(
+        self,
+        input_dim: int,
+        hidden_1: int,
+        hidden_2: int,
+        latent_dim: int,
+        dropout: float = 0.3,
+    ):
+        super().__init__()
+        self.gru1 = nn.GRU(
+            input_size=input_dim,
+            hidden_size=hidden_1,
+            batch_first=True,
+            bidirectional=True,
+        )
+        self.drop1 = nn.Dropout(dropout)
+        self.gru2 = nn.GRU(
+            input_size=hidden_1 * 2,
+            hidden_size=hidden_2,
+            batch_first=True,
+            bidirectional=True,
+        )
+        self.drop2 = nn.Dropout(dropout)
+        self.proj = nn.Linear(hidden_2 * 2, latent_dim)
+        self.latent_dim = latent_dim
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Encode (B, L, D_in) -> complex symbols (B, L * latent_dim // 2)."""
+        h, _ = self.gru1(x)
+        h = self.drop1(h)
+        h, _ = self.gru2(h)
+        h = self.drop2(h)
+        latent = self.proj(h)
+        return real_to_complex_symbols(latent).reshape(x.shape[0], -1)
+
+
+class GRUJSCDecoder(nn.Module):
+    """Two-layer bidirectional GRU JSC decoder restoring continuous features."""
+
+    def __init__(
+        self,
+        latent_dim: int,
+        hidden_1: int,
+        hidden_2: int,
+        output_dim: int,
+        dropout: float = 0.3,
+    ):
+        super().__init__()
+        self.latent_dim = latent_dim
+        self.sym_per_step = max(1, latent_dim // 2)
+        self.gru1 = nn.GRU(
+            input_size=latent_dim,
+            hidden_size=hidden_1,
+            batch_first=True,
+            bidirectional=True,
+        )
+        self.drop1 = nn.Dropout(dropout)
+        self.gru2 = nn.GRU(
+            input_size=hidden_1 * 2,
+            hidden_size=hidden_2,
+            batch_first=True,
+            bidirectional=True,
+        )
+        self.drop2 = nn.Dropout(dropout)
+        self.proj = nn.Linear(hidden_2 * 2, output_dim)
+
+    def forward(self, rx_symbols: torch.Tensor, seq_len: int) -> torch.Tensor:
+        bsz = rx_symbols.shape[0]
+        real_feat = complex_to_real_features(rx_symbols.view(bsz, seq_len, self.sym_per_step))
+        h, _ = self.gru1(real_feat)
+        h = self.drop1(h)
+        h, _ = self.gru2(h)
+        h = self.drop2(h)
+        return self.proj(h)
+
+
+class TCNBlock(nn.Module):
+    """Dilated residual Temporal Convolutional Network block (same-length padding).
+
+    Uses symmetric dilated convolutions for full bidirectional speech context
+    (matching the bidirectional modeling capability of BiLSTM/BiGRU) while
+    executing completely in parallel across the sequence dimension.
+    """
+
+    def __init__(
+        self,
+        in_channels: int,
+        out_channels: int,
+        kernel_size: int = 3,
+        dilation: int = 1,
+        dropout: float = 0.3,
+    ):
+        super().__init__()
+        padding = ((kernel_size - 1) * dilation) // 2
+        self.conv1 = nn.Conv1d(
+            in_channels, out_channels, kernel_size, padding=padding, dilation=dilation
+        )
+        self.norm1 = nn.GroupNorm(1, out_channels)
+        self.act1 = nn.GELU()
+        self.drop1 = nn.Dropout(dropout)
+
+        self.conv2 = nn.Conv1d(
+            out_channels, out_channels, kernel_size, padding=padding, dilation=dilation
+        )
+        self.norm2 = nn.GroupNorm(1, out_channels)
+        self.act2 = nn.GELU()
+        self.drop2 = nn.Dropout(dropout)
+
+        self.downsample = (
+            nn.Conv1d(in_channels, out_channels, kernel_size=1)
+            if in_channels != out_channels
+            else nn.Identity()
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = self.drop1(self.act1(self.norm1(self.conv1(x))))
+        h = self.drop2(self.act2(self.norm2(self.conv2(h))))
+        return h + self.downsample(x)
+
+
+class TCNJSCEncoder(nn.Module):
+    """Multi-scale dilated TCN JSC encoder (parallel temporal modeling)."""
+
+    def __init__(
+        self,
+        input_dim: int,
+        channels: Tuple[int, ...],
+        latent_dim: int,
+        kernel_size: int = 3,
+        dropout: float = 0.3,
+    ):
+        super().__init__()
+        blocks = []
+        in_ch = input_dim
+        for idx, out_ch in enumerate(channels):
+            dilation = 2 ** idx
+            blocks.append(TCNBlock(in_ch, out_ch, kernel_size, dilation, dropout))
+            in_ch = out_ch
+        self.net = nn.Sequential(*blocks)
+        self.proj = nn.Linear(in_ch, latent_dim)
+        self.latent_dim = latent_dim
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Encode (B, L, D_in) -> complex symbols (B, L * latent_dim // 2)."""
+        h = self.net(x.transpose(1, 2)).transpose(1, 2)  # (B, L, C_last)
+        latent = self.proj(h)
+        return real_to_complex_symbols(latent).reshape(x.shape[0], -1)
+
+
+class TCNJSCDecoder(nn.Module):
+    """Multi-scale dilated TCN JSC decoder restoring continuous features."""
+
+    def __init__(
+        self,
+        latent_dim: int,
+        channels: Tuple[int, ...],
+        output_dim: int,
+        kernel_size: int = 3,
+        dropout: float = 0.3,
+    ):
+        super().__init__()
+        self.latent_dim = latent_dim
+        self.sym_per_step = max(1, latent_dim // 2)
+        rev_ch = list(reversed(channels))
+        blocks = []
+        in_ch = latent_dim
+        for idx, out_ch in enumerate(rev_ch):
+            dilation = 2 ** idx
+            blocks.append(TCNBlock(in_ch, out_ch, kernel_size, dilation, dropout))
+            in_ch = out_ch
+        self.net = nn.Sequential(*blocks)
+        self.proj = nn.Linear(in_ch, output_dim)
+
+    def forward(self, rx_symbols: torch.Tensor, seq_len: int) -> torch.Tensor:
+        bsz = rx_symbols.shape[0]
+        real_feat = complex_to_real_features(rx_symbols.view(bsz, seq_len, self.sym_per_step))
+        h = self.net(real_feat.transpose(1, 2)).transpose(1, 2)
+        return self.proj(h)
+
+
 class TransformerJSCEncoder(nn.Module):
     """Transformer-based JSC encoder baseline (Proposed w/ TR JSC)."""
 
@@ -253,6 +436,36 @@ def build_jsc_pair(cfg: JSCConfig, jsc_type: str | None = None) -> JSCCodecPair:
             ),
             dl_decoder=LSTMJSCDecoder(
                 cfg.dl_latent_dim, cfg.dl_hidden_2, cfg.dl_hidden_1, cfg.dl_embed_dim, cfg.dropout
+            ),
+        )
+    if kind == "gru":
+        return JSCCodecPair(
+            ul_encoder=GRUJSCEncoder(
+                cfg.ul_embed_dim, cfg.ul_hidden_1, cfg.ul_hidden_2, cfg.ul_latent_dim, cfg.dropout
+            ),
+            ul_decoder=GRUJSCDecoder(
+                cfg.ul_latent_dim, cfg.ul_hidden_2, cfg.ul_hidden_1, cfg.ul_embed_dim, cfg.dropout
+            ),
+            dl_encoder=GRUJSCEncoder(
+                cfg.dl_embed_dim, cfg.dl_hidden_1, cfg.dl_hidden_2, cfg.dl_latent_dim, cfg.dropout
+            ),
+            dl_decoder=GRUJSCDecoder(
+                cfg.dl_latent_dim, cfg.dl_hidden_2, cfg.dl_hidden_1, cfg.dl_embed_dim, cfg.dropout
+            ),
+        )
+    if kind == "tcn":
+        return JSCCodecPair(
+            ul_encoder=TCNJSCEncoder(
+                cfg.ul_embed_dim, cfg.tcn_channels_ul, cfg.ul_latent_dim, cfg.tcn_kernel_size, cfg.dropout
+            ),
+            ul_decoder=TCNJSCDecoder(
+                cfg.ul_latent_dim, cfg.tcn_channels_ul, cfg.ul_embed_dim, cfg.tcn_kernel_size, cfg.dropout
+            ),
+            dl_encoder=TCNJSCEncoder(
+                cfg.dl_embed_dim, cfg.tcn_channels_dl, cfg.dl_latent_dim, cfg.tcn_kernel_size, cfg.dropout
+            ),
+            dl_decoder=TCNJSCDecoder(
+                cfg.dl_latent_dim, cfg.tcn_channels_dl, cfg.dl_embed_dim, cfg.tcn_kernel_size, cfg.dropout
             ),
         )
     if kind == "transformer":

@@ -161,6 +161,38 @@ Generated figures saved in `results/figures/`:
 
 ---
 
+## Extension: GRU & TCN JSC Codecs (Head-to-Head Comparison)
+
+Beyond replicating the paper's BiLSTM, Transformer, and MLP JSC codecs, this repository adds **bidirectional GRU** (`--jsc gru`) and **dilated residual TCN** (`--jsc tcn`) JSC codecs ([`src/jsc/codecs.py`](src/jsc/codecs.py)) to evaluate lighter, faster, and parallelizable alternatives.
+
+Run the controlled 5-way benchmark locally (or on an NVIDIA GPU via `scripts/train_ngc.sh` / `docker/Dockerfile.ngc`):
+
+```bash
+python -m scripts.compare_jsc_codecs --epochs 25 --train-batches 24 --eval-batches 10 --seq-len 48
+```
+
+| Architecture | Paper-Scale Params (UL+DL) | Paper MFLOPs / User | Train Time (s) | Infer Latency (ms/batch) | Final Train MSE | Test MSE @ 18 dB | Test MSE @ 0 dB | Test MSE @ $\sigma_e^2=0.5$ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **LSTM (Paper)** | 1,002,784 | 228.85 | 9.30 | 4.62 | 0.65559 | 0.72145 | 0.72739 | 0.79021 |
+| **GRU (Proposed Ext.)** | 764,960 | 174.59 | 12.35 | 2.54 | 0.60304 | 0.62021 | 0.62910 | 0.71455 |
+| **TCN (Proposed Ext.)** | **341,952** | **77.86** | **2.50** | **0.98** | 0.47958 | **0.56538** | **0.59029** | **0.68191** |
+| **Transformer** | 705,248 | 217.06 | 3.31 | 0.72 | **0.45200** | 0.59967 | 0.62335 | 0.72663 |
+| **MLP** | 185,760 | 42.47 | 1.15 | 0.13 | 0.73073 | 0.74027 | 0.74819 | 0.82716 |
+
+- **TCN vs. LSTM:** `65.9%` fewer params, `66.0%` fewer FLOPs, `4.70x` faster inference, and **21.6% lower Test MSE at 18 dB** (`0.56538` vs `0.72145`).
+- **GRU vs. LSTM:** `23.7%` fewer params, `23.7%` fewer FLOPs, `1.81x` faster inference, and **14.0% lower Test MSE at 18 dB** (`0.62021` vs `0.72145`).
+
+![JSC Architecture Comparison](results/figures/jsc_architecture_comparison.png)
+
+### Running Full-Scale Training on NVIDIA GPU (NGC)
+
+```bash
+export NGC_API_KEY=<your-ngc-api-key>
+bash scripts/train_ngc.sh
+```
+
+---
+
 ## Citation
 
 ```bibtex

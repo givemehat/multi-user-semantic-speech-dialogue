@@ -14,7 +14,7 @@ import yaml
 
 
 ChannelType = Literal["awgn", "rayleigh", "rician"]
-JSCType = Literal["lstm", "transformer", "mlp"]
+JSCType = Literal["lstm", "gru", "tcn", "transformer", "mlp"]
 
 
 @dataclass
@@ -102,6 +102,10 @@ class JSCConfig:
     dl_hidden_1: int = 64
     dl_hidden_2: int = 32
     dl_latent_dim: int = 32
+    # TCN-based JSC extension (dilated residual 1D convolutions)
+    tcn_channels_ul: Tuple[int, ...] = (128, 64)
+    tcn_channels_dl: Tuple[int, ...] = (64, 32)
+    tcn_kernel_size: int = 3
     # Transformer JSC baseline (Section VI-A-4)
     tr_layers: int = 2
     tr_heads: int = 4
@@ -235,6 +239,9 @@ def fast_sim_config() -> SystemConfig:
             dl_hidden_1=16,
             dl_hidden_2=8,
             dl_latent_dim=8,
+            tcn_channels_ul=(32, 16),
+            tcn_channels_dl=(16, 8),
+            tcn_kernel_size=3,
             tr_layers=2,
             tr_heads=4,
             ul_mlp_hidden=(64, 32, 16),

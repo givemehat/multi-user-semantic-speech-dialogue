@@ -102,6 +102,14 @@ def estimate_linear_lstm_flops(
                 # 4 gates * (W_ih + W_hh) MACs * 2 FLOPs/MAC
                 flops_per_step = 2 * 4 * (in_dim * h + h * h)
                 total_flops += batch_size * seq_len * dirs * flops_per_step
+        elif isinstance(m, nn.GRU):
+            dirs = 2 if m.bidirectional else 1
+            for layer_idx in range(m.num_layers):
+                in_dim = m.input_size if layer_idx == 0 else m.hidden_size * dirs
+                h = m.hidden_size
+                # 3 gates * (W_ih + W_hh) MACs * 2 FLOPs/MAC
+                flops_per_step = 2 * 3 * (in_dim * h + h * h)
+                total_flops += batch_size * seq_len * dirs * flops_per_step
         elif isinstance(m, nn.MultiheadAttention):
             d = m.embed_dim
             # QKV projections + attention scores + context + output proj

@@ -1,9 +1,14 @@
-"""Joint Source-Channel (JSC) codecs: LSTM (proposed), Transformer, and MLP baselines."""
+"""Joint Source-Channel (JSC) codecs: LSTM (proposed), GRU, TCN, Transformer, and MLP."""
 
 from src.jsc.codecs import (
     JSCCodecPair,
     LSTMJSCEncoder,
     LSTMJSCDecoder,
+    GRUJSCEncoder,
+    GRUJSCDecoder,
+    TCNBlock,
+    TCNJSCEncoder,
+    TCNJSCDecoder,
     TransformerJSCEncoder,
     TransformerJSCDecoder,
     MLPJSCEncoder,
@@ -17,6 +22,11 @@ __all__ = [
     "JSCCodecPair",
     "LSTMJSCEncoder",
     "LSTMJSCDecoder",
+    "GRUJSCEncoder",
+    "GRUJSCDecoder",
+    "TCNBlock",
+    "TCNJSCEncoder",
+    "TCNJSCDecoder",
     "TransformerJSCEncoder",
     "TransformerJSCDecoder",
     "MLPJSCEncoder",

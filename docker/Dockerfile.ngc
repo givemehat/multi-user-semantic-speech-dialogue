@@ -1,0 +1,12 @@
+# NVIDIA NGC PyTorch Container for full-scale GPU training
+# Login first with your NGC API key:
+#   docker login nvcr.io -u '$oauthtoken' -p "$NGC_API_KEY"
+FROM nvcr.io/nvidia/pytorch:24.12-py3
+
+WORKDIR /workspace
+COPY requirements.txt requirements-pretrained.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-pretrained.txt
+
+COPY . .
+
+CMD ["python", "-m", "scripts.compare_jsc_codecs", "--paper-scale", "--epochs", "40", "--train-batches", "64", "--device", "cuda"]

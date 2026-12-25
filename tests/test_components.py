@@ -142,7 +142,7 @@ def test_scr_and_kd_loss():
 
 def test_all_jsc_codecs_roundtrip():
     cfg = fast_sim_config().jsc
-    for kind in ("lstm", "transformer", "mlp"):
+    for kind in ("lstm", "gru", "tcn", "transformer", "mlp"):
         pair = build_jsc_pair(cfg, jsc_type=kind)
         x_ul = torch.randn(3, 20, cfg.ul_embed_dim)
         sym_ul = pair.ul_encoder(x_ul)
@@ -155,6 +155,15 @@ def test_all_jsc_codecs_roundtrip():
         assert torch.is_complex(sym_dl)
         rec_dl = pair.dl_decoder(sym_dl, seq_len=10)
         assert rec_dl.shape == x_dl.shape
+
+    # GRU must be strictly lighter than LSTM in both params and FLOPs
+    from src.utils.metrics import count_trainable_parameters, estimate_linear_lstm_flops
+    lstm_pair = build_jsc_pair(cfg, jsc_type="lstm")
+    gru_pair = build_jsc_pair(cfg, jsc_type="gru")
+    assert count_trainable_parameters(gru_pair.ul_encoder) < count_trainable_parameters(lstm_pair.ul_encoder)
+    assert estimate_linear_lstm_flops(gru_pair.ul_encoder, seq_len=20) < estimate_linear_lstm_flops(
+        lstm_pair.ul_encoder, seq_len=20
+    )
 
 
 def test_rl_env_and_all_agents():
