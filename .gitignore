@@ -16,7 +16,7 @@ build/
 
 # Checkpoints, datasets, and temporary outputs
 checkpoints/
-data/
+/data/
 runs/
 *.pt
 *.pth
