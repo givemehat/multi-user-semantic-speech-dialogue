@@ -48,11 +48,17 @@ FIG_DIR = RESULTS_DIR / "figures"
 
 
 def _smooth(values: list[float], window: int = 5) -> np.ndarray:
+    """Edge-safe moving average (no zero-padding drop artifacts)."""
     arr = np.asarray(values, dtype=np.float64)
-    if len(arr) < window:
+    if len(arr) <= 1 or window <= 1:
         return arr
-    kernel = np.ones(window) / window
-    return np.convolve(arr, kernel, mode="same")
+    half = window // 2
+    out = np.empty_like(arr)
+    for i in range(len(arr)):
+        lo = max(0, i - half)
+        hi = min(len(arr), i + half + 1)
+        out[i] = arr[lo:hi].mean()
+    return out
 
 
 def plot_fig2_parameter_analysis(base_cfg) -> dict:
@@ -222,13 +228,16 @@ def plot_fig4_rl_comparison(base_cfg) -> dict:
                 ep_r += r
             ep_rewards.append(ep_r / c.redq.episode_length)
         results[label] = [round(x, 4) for x in ep_rewards]
-        plt.plot(range(1, len(ep_rewards) + 1), _smooth(ep_rewards, 5), linewidth=2, color=color, label=label)
+        xs = range(1, len(ep_rewards) + 1)
+        plt.plot(xs, ep_rewards, color=color, alpha=0.22, linewidth=1.0)
+        plt.plot(xs, _smooth(ep_rewards, 7), linewidth=2.2, color=color, label=label)
 
-    plt.title("RL Reward Convergence ($U=5$, SNR=18 dB, Rician Channel)")
+    plt.title("RL Reward Sanity Check ($U=5$, SNR=18 dB, Rician Channel)\nFaint: raw episode reward | Solid: edge-safe 7-ep moving avg")
     plt.xlabel("Training Episode")
     plt.ylabel("Average Step Reward")
+    plt.ylim(22.6, 24.2)
     plt.grid(True, alpha=0.3)
-    plt.legend()
+    plt.legend(loc="lower left", framealpha=0.95)
     plt.tight_layout()
     plt.savefig(FIG_DIR / "fig4_rl_reward_comparison.png", dpi=180)
     plt.close()
